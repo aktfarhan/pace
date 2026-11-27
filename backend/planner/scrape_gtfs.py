@@ -29,6 +29,11 @@ TABLES = [
     "calendar.txt",
     "calendar_dates.txt",
     "transfers.txt",
+    "fare_products.txt",
+    "fare_leg_rules.txt",
+    "fare_transfer_rules.txt",
+    "fare_leg_join_rules.txt",
+    "stop_areas.txt",
 ]
 
 # The table the server watches to know the timetable changed

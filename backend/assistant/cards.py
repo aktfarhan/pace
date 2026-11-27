@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Literal, TypedDict
 
 from backend.assistant.retrieve import Row
+from backend.planner.fares import Fare, Ride, trip_fare
 
 
 class Departure(TypedDict):
@@ -91,6 +92,7 @@ class TripCard(TypedDict):
     service_date: str
     deadline: str | None
     legs: list[WalkLeg | RideLeg]
+    fare: Fare | None
     retrieved_at: str
 
 
@@ -267,6 +269,7 @@ def trip_card(chunks: list[Row]) -> TripCard | None:
     """
     summary = None
     legs: list[WalkLeg | RideLeg] = []
+    rides: list[Ride] = []
     for chunk_id, kind, _, metadata, _ in chunks:
         if kind != "plan":
             continue
@@ -279,6 +282,14 @@ def trip_card(chunks: list[Row]) -> TripCard | None:
             continue
 
         if "route_id" in metadata:
+            rides.append(
+                Ride(
+                    depart=metadata["depart"],
+                    route_id=metadata["route_id"],
+                    board_stop=metadata["board_stop"],
+                    alight_stop=metadata["alight_stop"],
+                )
+            )
             legs.append(
                 {
                     "kind": "ride",
@@ -319,6 +330,7 @@ def trip_card(chunks: list[Row]) -> TripCard | None:
         "service_date": summary["service_date"],
         "deadline": summary["deadline"],
         "legs": legs,
+        "fare": trip_fare(rides),
         "retrieved_at": summary["retrieved_at"],
     }
 

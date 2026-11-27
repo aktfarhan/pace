@@ -40,6 +40,16 @@ export function fullClock(iso: string) {
     return `${time} ${meridiem}`;
 }
 
+/**
+ * Writes a one-way fare as riders read it.
+ *
+ * @param amount - Dollars.
+ * @returns "$2.40", or "Free" for no charge.
+ */
+export function fareText(amount: number): string {
+    return amount === 0 ? 'Free' : `$${amount.toFixed(2)}`;
+}
+
 // Whole minutes between two times
 export function minutesBetween(depart: string, arrive: string) {
     return Math.ceil((Date.parse(arrive) - Date.parse(depart)) / 60000);

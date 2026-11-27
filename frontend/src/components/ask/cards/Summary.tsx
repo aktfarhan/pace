@@ -1,7 +1,7 @@
 import Risk from './Risk';
 import Chance from './Chance';
 import { useNow } from '@/hooks/useNow';
-import { fullClock, leaveOf } from '@/lib/trip';
+import { fareText, fullClock, leaveOf } from '@/lib/trip';
 import type { Level, TripCard } from '@/types/answer';
 
 const META = 'font-mono text-meta whitespace-nowrap text-dim uppercase tabular-nums';
@@ -19,6 +19,8 @@ interface SummaryProps {
 function Summary({ card, timed, risk, chance }: SummaryProps) {
     const now = useNow();
     const idle = leaveOf(card, now, timed).kind === 'none';
+    const fareLabel = card.fare ? fareText(card.fare.amount) : null;
+    const fareTitle = card.fare ? `${card.fare.media} fare, one way` : undefined;
 
     return (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-0.75">
@@ -39,6 +41,11 @@ function Summary({ card, timed, risk, chance }: SummaryProps) {
                 <span className={FACT}>
                     Transfers <span className="text-meta-value text-cream">{card.transfers}</span>
                 </span>
+                {fareLabel !== null && (
+                    <span title={fareTitle} className={FACT}>
+                        Fare <span className="text-meta-value text-cream">{fareLabel}</span>
+                    </span>
+                )}
             </span>
         </div>
     );

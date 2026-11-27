@@ -62,6 +62,12 @@ export interface Wait {
     arrive: string;
 }
 
+// What a trip costs one way, as one fare medium pays it
+export interface Fare {
+    media: string; // The fare medium ("CharlieCard")
+    amount: number; // Dollars
+}
+
 // One planned trip
 export interface TripCard {
     kind: 'trip';
@@ -76,6 +82,7 @@ export interface TripCard {
     service_date: string;
     deadline: string | null;
     legs: (WalkLeg | RideLeg)[];
+    fare?: Fare | null;
     retrieved_at: string;
 }
 
