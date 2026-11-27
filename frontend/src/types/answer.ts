@@ -54,6 +54,15 @@ export interface RideLeg {
     arrive: string;
 }
 
+// A stop on the way, where one part of a trip ends and the next begins
+export interface StopLeg {
+    kind: 'stop'; // Always "stop"
+    at: [number, number]; // Where the stop is, [lat, lon]
+    arrive: string; // When the rider gets there, ISO
+    depart: string; // When the next part leaves, ISO
+    destination: string; // The stop's name
+}
+
 // A long wait between legs
 export interface Wait {
     kind: 'wait';
@@ -61,6 +70,9 @@ export interface Wait {
     depart: string;
     arrive: string;
 }
+
+// One row of a trip's timeline: a leg, a stop, or a long wait
+export type TimelineRow = WalkLeg | RideLeg | StopLeg | Wait;
 
 // What a trip costs one way, as one fare medium pays it
 export interface Fare {
@@ -87,7 +99,7 @@ export interface TripCard {
     live: boolean;
     service_date: string;
     deadline: string | null;
-    legs: (WalkLeg | RideLeg)[];
+    legs: (WalkLeg | RideLeg | StopLeg)[];
     fare?: Fare | null;
     access?: Access | null;
     retrieved_at: string;
@@ -108,6 +120,7 @@ export interface Picked {
     day: string | null;
     deadline: string | null;
     leave_at: string | null;
+    stops?: (string | Spot)[];
 }
 
 // One place offered when a trip's end wasn't clear

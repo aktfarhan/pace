@@ -16,10 +16,14 @@ HOLDOUT_PATH = ROOT / "eval" / "parse_holdout.jsonl"
 
 NOW = datetime(2026, 11, 4, 8, 30, tzinfo=ZONE)
 
+# What a field is when a row leaves it out
+DEFAULTS = {"headway": False, "stops": []}
+
 # The fields scored on every row
 FIELDS = [
     "origin",
     "destination",
+    "stops",
     "route",
     "day",
     "edge",
@@ -39,6 +43,13 @@ def same_place(read: str | None, want: str | None) -> bool:
     if read == want:
         return True
     return bool(read and want) and station_ids(read) == station_ids(want) != []
+
+
+def same_places(read: list[str], want: list[str]) -> bool:
+    """Checks a list of places, in order."""
+    if len(read) != len(want):
+        return False
+    return all(same_place(read_place, want_place) for read_place, want_place in zip(read, want))
 
 
 def score(path: Path, fields: list[str]) -> bool:
@@ -76,12 +87,13 @@ def score(path: Path, fields: list[str]) -> bool:
 
         # Each field; off-topic rows are scored on intent alone
         for field in fields if predicted == gold != "off-topic" else []:
-            want = row.get(field, False if field == "headway" else None)
-            right = (
-                same_place(read[field], want)
-                if field in ("origin", "destination")
-                else read[field] == want
-            )
+            want = row.get(field, DEFAULTS.get(field))
+            if field in ("origin", "destination"):
+                right = same_place(read[field], want)
+            elif field == "stops":
+                right = same_places(read[field], want)
+            else:
+                right = read[field] == want
             if not right:
                 field_misses[field] += 1
                 problems.append(f"{field} {want!r} -> {read[field]!r}")

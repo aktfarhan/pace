@@ -67,6 +67,7 @@ from backend.planner.timetable import (
 )
 from backend.transit.page import Transit, read_readings, read_transit, read_usual
 from backend.planner.scrape_gtfs import refresh
+from backend.planner.trip import MAX_STOPS
 from backend.core.db import borrow, close_pool
 from backend.core.limits import (
     limit_asks,
@@ -322,6 +323,7 @@ class PickedTrip(BaseModel):
     day: str | None = Field(default=None, max_length=MAX_CLOCK)
     deadline: str | None = Field(default=None, max_length=MAX_CLOCK)
     leave_at: str | None = Field(default=None, max_length=MAX_CLOCK)
+    stops: list[PickedSpot | EndText] = Field(default_factory=list, max_length=MAX_STOPS)
 
     @field_validator("day")
     @classmethod

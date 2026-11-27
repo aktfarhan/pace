@@ -3,16 +3,20 @@
 import re
 import sys
 from datetime import date, datetime, timedelta, timezone
+from itertools import pairwise
+from typing import Literal
 
 from backend.assistant.cards import Choice, Picked, Spot
 from backend.assistant.parse import ParsedQuery
-from backend.core.clock import moment_at, now_in_boston, parse_clock
+from backend.core.clock import in_boston, moment_at, now_in_boston, parse_clock
 from backend.geo.geocode import Lookup
 from backend.geo.streets import Place
 from backend.planner.ends import Endpoint, resolve_endpoint, trip_times, walk_between
 from backend.planner.days import load_service_day
 from backend.planner.legs import build_legs, mirror_footpaths, scan, unmirror_legs
 from backend.planner.rows import (
+    is_plan,
+    render_joined,
     render_legs,
     render_no_arrival,
     render_no_end,
@@ -22,9 +26,10 @@ from backend.planner.rows import (
     render_same_stop,
     render_unfound,
     render_walk,
+    summary_of,
 )
 from backend.assistant.retrieve import Row
-from backend.mbta.schedules import WEEKDAYS, requested_date, spoken_day
+from backend.mbta.schedules import WEEKDAYS, clock, requested_date, spoken_day
 from backend.planner.timetable import (
     SERVICE_ROLLOVER_HOUR,
     gtfs_stamp,
@@ -40,6 +45,9 @@ from backend.core.db import borrow
 
 # The longest trip offered on foot alone
 MAX_TRIP_WALK_SECONDS = 60 * 60
+
+# The most stops a trip plans on the way
+MAX_STOPS = 4
 
 
 def deadline_moment(deadline: str, day: str | None, now: datetime) -> tuple | None:
@@ -170,6 +178,7 @@ def unfound(
             day=parsed["day"],
             deadline=parsed["deadline"],
             leave_at=parsed.get("leave_at"),
+            stops=[],
         )
         choices.append(Choice(label=choice["label"], question=question, pick=pick))
     return render_unfound(as_typed(query, phrase), lookup, choices, retrieved_at)
@@ -181,8 +190,9 @@ def ends_only(
     day: str | None = None,
     deadline: str | None = None,
     leave_at: str | None = None,
+    stops: list[str] | None = None,
 ) -> ParsedQuery:
-    """Shapes a trip's two ends the way the planner reads a query.
+    """Shapes a trip's ends the way the planner reads a query.
 
     Args:
         origin: Where the trip starts.
@@ -190,6 +200,7 @@ def ends_only(
         day: The day word or date, or None.
         deadline: The arrive-by clock time, or None.
         leave_at: The leave-at clock time, or None.
+        stops: Places to stop at on the way, in order, or None for none.
 
     Returns:
         A parsed query carrying the trip.
@@ -198,6 +209,7 @@ def ends_only(
         "intent": "route",
         "origin": origin,
         "destination": destination,
+        "stops": stops or [],
         "route": None,
         "day": day,
         "edge": None,
@@ -206,6 +218,81 @@ def ends_only(
         "leave_at": leave_at,
         "headway": False,
     }
+
+
+def part_time(moment: str, rounding: Literal["up", "down"]) -> tuple[str, str]:
+    """Writes a moment as the clock time and date the next part of a trip plans from.
+
+    Args:
+        moment: The moment, ISO.
+        rounding: "up" to the next whole minute (so a part never leaves before the last
+            arrives), or "down" (so a part never arrives after the next leaves).
+
+    Returns:
+        Tuple of (clock time "8:43 PM", calendar date "2026-11-27").
+    """
+    at = in_boston(datetime.fromisoformat(moment))
+    whole = at.replace(second=0, microsecond=0)
+    if rounding == "up" and whole < at:
+        whole += timedelta(minutes=1)
+    return clock(whole.isoformat()), whole.date().isoformat()
+
+
+def plan_stops(
+    query: str,
+    parsed: ParsedQuery,
+    retrieved_at: str,
+    saved: dict[str, Place] | None = None,
+) -> list[Row]:
+    """Plans a trip with stops on the way, one part at a time, as one plan.
+
+    Args:
+        query: The user's question.
+        parsed: The read of the query, with its stops.
+        retrieved_at: When the plan was asked for, ISO.
+        saved: The user's saved name key -> place.
+
+    Returns:
+        One joined plan, or the rows of the first part that couldn't be planned.
+    """
+    # Refuse a trip with more than MAX_STOPS stops
+    if len(parsed["stops"]) > MAX_STOPS:
+        text = f"Pace plans trips with up to {MAX_STOPS} stops on the way."
+        return render_none(text, retrieved_at)
+
+    # Each part of the trip, from the origin through every stop to the destination
+    places = [parsed["origin"], *parsed["stops"], parsed["destination"]]
+    pairs = list(pairwise(places))
+    parts: list[list[Row]] = [[] for _ in pairs]
+
+    # Plans one part, taking each unclear place's best guess so the trip stays whole
+    def plan_part(
+        index: int, day: str | None, deadline: str | None, leave_at: str | None
+    ) -> list[Row]:
+        start, end = pairs[index]
+        part = ends_only(start, end, day, deadline, leave_at)
+        return plan_trip(query, part, guess=True, saved=saved)
+
+    if parsed["deadline"]:
+        # Plan backward from the deadline, each part arriving by the time the next leaves
+        deadline, day = parsed["deadline"], parsed["day"]
+        for index in reversed(range(len(pairs))):
+            rows = plan_part(index, day, deadline, None)
+            if not is_plan(rows):
+                return rows
+            parts[index] = rows
+            deadline, day = part_time(summary_of(rows)["depart"], "down")
+    else:
+        # Plan forward from the leave time, each part leaving when the last one arrives
+        leave_at, day = parsed.get("leave_at"), parsed["day"]
+        for index in range(len(pairs)):
+            rows = plan_part(index, day, None, leave_at)
+            if not is_plan(rows):
+                return rows
+            parts[index] = rows
+            leave_at, day = part_time(summary_of(rows)["arrive"], "up")
+
+    return render_joined(parts)
 
 
 def plan_trip(
@@ -229,6 +316,10 @@ def plan_trip(
     """
     now = now_in_boston()
     retrieved_at = datetime.now(timezone.utc).isoformat()
+
+    # A trip with stops plans each part, then joins them
+    if parsed["stops"] and parsed["origin"] and parsed["destination"]:
+        return plan_stops(query, parsed, retrieved_at, saved)
 
     # The query has to name both ends
     if not parsed["origin"]:

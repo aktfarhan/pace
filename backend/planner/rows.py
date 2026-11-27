@@ -464,3 +464,103 @@ def render_legs(
         rows.append((f"plan:{index}", "plan", leg_text, leg_metadata, 0.0))
 
     return rows
+
+
+def summary_of(rows: list[Row]) -> dict:
+    """Reads a plan's summary.
+
+    Args:
+        rows: A plan's rows, its summary first.
+
+    Returns:
+        The summary row's metadata.
+    """
+    _, _, _, metadata, _ = rows[0]
+    return metadata
+
+
+def is_plan(rows: list[Row]) -> bool:
+    """Checks whether rows are a planned trip, not the reason there's none.
+
+    Args:
+        rows: What plan_trip gave.
+
+    Returns:
+        Whether the first row is a plan summary.
+    """
+    if not rows:
+        return False
+    chunk_id, _, _, _, _ = rows[0]
+    return chunk_id == "plan:summary"
+
+
+def render_stop(number: int, arrived: dict, leaving: dict) -> Row:
+    """Writes the row for a stop, where one part of a trip ends and the next begins.
+
+    Args:
+        number: The stop's place on the trip, counting from 1.
+        arrived: The summary of the part that ends at the stop.
+        leaving: The summary of the part that leaves it.
+
+    Returns:
+        The stop row.
+    """
+    text = (
+        f"Stop at {arrived['destination_label']}: arrive {clock(arrived['arrive'])}, "
+        f"leave {clock(leaving['depart'])}."
+    )
+    metadata = {
+        "stop": arrived["destination_label"],
+        "stop_at": arrived["destination_at"],
+        "arrive": arrived["arrive"],
+        "depart": leaving["depart"],
+    }
+    return (f"plan:stop:{number}", "plan", text, metadata, 0.0)
+
+
+def render_joined(parts: list[list[Row]]) -> list[Row]:
+    """Joins the plans for each part of a trip with stops into one plan.
+
+    Args:
+        parts: Each part's plan rows, in travel order, each starting with its summary.
+
+    Returns:
+        One summary for the whole trip, then every leg numbered in order, with a stop row
+        between parts.
+    """
+    summaries = [summary_of(part) for part in parts]
+    first, last = summaries[0], summaries[-1]
+    stop_names = [summary["destination_label"] for summary in summaries[:-1]]
+    is_live = any(summary["live"] for summary in summaries)
+
+    # 1. Sum up the whole trip, from the first part's start to the last part's end
+    duration = datetime.fromisoformat(last["arrive"]) - datetime.fromisoformat(first["depart"])
+    minutes = (int(duration.total_seconds()) + 59) // 60
+    times_note = "Live times." if is_live else "Scheduled times, not live."
+    text = (
+        f"{first['origin_label']} to {last['destination_label']}, stopping at "
+        f"{', '.join(stop_names)}: leave {clock(first['depart'])}, "
+        f"arrive {clock(last['arrive'])}, {minutes} min. {times_note}"
+    )
+    metadata = {
+        **first,
+        "destination_stop": last.get("destination_stop"),
+        "destination_label": last["destination_label"],
+        "destination_at": last["destination_at"],
+        "arrive": last["arrive"],
+        "transfers": sum(summary["transfers"] for summary in summaries),
+        "deadline": last["deadline"],
+        "live": is_live,
+        "stops": stop_names,
+    }
+    rows: list[Row] = [("plan:summary", "plan", text, metadata, 0.0)]
+
+    # 2. Number every leg in order, with a stop row where one part ends and the next begins
+    leg_number = 0
+    for index, part in enumerate(parts):
+        for _, kind, leg_text, leg_metadata, distance in part[1:]:
+            rows.append((f"plan:{leg_number}", kind, leg_text, leg_metadata, distance))
+            leg_number += 1
+        if index + 1 < len(parts):
+            rows.append(render_stop(index + 1, summaries[index], summaries[index + 1]))
+    return rows

@@ -172,10 +172,18 @@ def again_for(query: str, parsed: ParsedQuery, card: TripCard) -> Picked:
         card: The trip card.
 
     Returns:
-        The trip with both ends as found.
+        The trip with its ends and stops as found.
     """
     origin_lat, origin_lon = card["origin_at"]
     end_lat, end_lon = card["destination_at"]
+
+    # Each stop on the way, as found
+    stops: list[str | Spot] = []
+    for leg in card["legs"]:
+        if leg["kind"] == "stop":
+            stop_lat, stop_lon = leg["at"]
+            stops.append(Spot(label=leg["destination"], lat=stop_lat, lon=stop_lon))
+
     return {
         "query": query,
         "origin": Spot(label=card["origin"], lat=origin_lat, lon=origin_lon),
@@ -183,6 +191,7 @@ def again_for(query: str, parsed: ParsedQuery, card: TripCard) -> Picked:
         "day": parsed["day"],
         "deadline": parsed["deadline"],
         "leave_at": parsed.get("leave_at"),
+        "stops": stops,
     }
 
 
@@ -198,23 +207,24 @@ def plan_picked(pick: Picked, code: str | None = None) -> Answer:
     """
     saved = saved_spots(code)
 
-    # A spot stands in for its end's text
-    ends = []
-    for end in (pick["origin"], pick["destination"]):
-        if isinstance(end, str):
-            ends.append(end)
+    # A spot stands in for its place's text: both ends, then each stop on the way
+    places = []
+    for place in (pick["origin"], pick["destination"], *pick["stops"]):
+        if isinstance(place, str):
+            places.append(place)
             continue
-        ends.append(end["label"])
-        saved[name_key(end["label"])] = Place(
+        places.append(place["label"])
+        saved[name_key(place["label"])] = Place(
             place_id=None,
-            label=end["label"],
+            label=place["label"],
             kind="picked",
-            lat=end["lat"],
-            lon=end["lon"],
+            lat=place["lat"],
+            lon=place["lon"],
         )
 
+    origin, destination, *stops = places
     parsed = ends_only(
-        ends[0], ends[1], pick["day"], pick["deadline"], pick["leave_at"]
+        origin, destination, pick["day"], pick["deadline"], pick["leave_at"], stops
     )
     plan = plan_trip(pick["query"], parsed, saved=saved)
     if not plan:

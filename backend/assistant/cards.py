@@ -78,6 +78,17 @@ class RideLeg(TypedDict):
     next_departures: list[str]
 
 
+class StopLeg(TypedDict):
+    """A stop on the way, where one part of a trip ends and the next begins."""
+
+    kind: Literal["stop"]  # Always "stop"
+    at: tuple[float, float]  # Where the stop is, (lat, lon)
+    arrive: str  # When the rider gets there, ISO
+    depart: str  # When the next part leaves, ISO
+    source: str  # The plan row it comes from
+    destination: str  # The stop's name
+
+
 class TripCard(TypedDict):
     """One planned trip."""
 
@@ -92,7 +103,7 @@ class TripCard(TypedDict):
     live: bool
     service_date: str
     deadline: str | None
-    legs: list[WalkLeg | RideLeg]
+    legs: list[WalkLeg | RideLeg | StopLeg]
     fare: Fare | None
     access: Access | None
     retrieved_at: str
@@ -115,6 +126,7 @@ class Picked(TypedDict):
     day: str | None
     deadline: str | None
     leave_at: str | None
+    stops: list[str | Spot]
 
 
 class Choice(TypedDict):
@@ -270,8 +282,9 @@ def trip_card(chunks: list[Row]) -> TripCard | None:
         The card, or None.
     """
     summary = None
-    legs: list[WalkLeg | RideLeg] = []
+    legs: list[WalkLeg | RideLeg | StopLeg] = []
     rides: list[Ride] = []
+    part_rides: list[list[Ride]] = [[]]
     for chunk_id, kind, _, metadata, _ in chunks:
         if kind != "plan":
             continue
@@ -283,15 +296,30 @@ def trip_card(chunks: list[Row]) -> TripCard | None:
             summary = metadata
             continue
 
-        if "route_id" in metadata:
-            rides.append(
-                Ride(
+        # A stop ends one part of the trip; the next part's rides are priced on their own
+        if "stop" in metadata:
+            legs.append(
+                StopLeg(
+                    kind="stop",
+                    at=metadata["stop_at"],
+                    arrive=metadata["arrive"],
                     depart=metadata["depart"],
-                    route_id=metadata["route_id"],
-                    board_stop=metadata["board_stop"],
-                    alight_stop=metadata["alight_stop"],
+                    source=chunk_id,
+                    destination=metadata["stop"],
                 )
             )
+            part_rides.append([])
+            continue
+
+        if "route_id" in metadata:
+            ride = Ride(
+                depart=metadata["depart"],
+                route_id=metadata["route_id"],
+                board_stop=metadata["board_stop"],
+                alight_stop=metadata["alight_stop"],
+            )
+            rides.append(ride)
+            part_rides[-1].append(ride)
             legs.append(
                 {
                     "kind": "ride",
@@ -319,6 +347,15 @@ def trip_card(chunks: list[Row]) -> TripCard | None:
     if summary is None or not legs:
         return None
 
+    # Price each part as its own trip, since a rider leaving at a stop pays again
+    part_fares = [trip_fare(part) for part in part_rides if part]
+    fare = None
+    if part_fares and all(part_fare is not None for part_fare in part_fares):
+        fare = Fare(
+            media=part_fares[0]["media"],
+            amount=round(sum(part_fare["amount"] for part_fare in part_fares), 2),
+        )
+
     return {
         "kind": "trip",
         "origin": summary["origin_label"],
@@ -332,7 +369,7 @@ def trip_card(chunks: list[Row]) -> TripCard | None:
         "service_date": summary["service_date"],
         "deadline": summary["deadline"],
         "legs": legs,
-        "fare": trip_fare(rides),
+        "fare": fare,
         "access": trip_access(rides),
         "retrieved_at": summary["retrieved_at"],
     }

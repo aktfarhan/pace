@@ -1,6 +1,6 @@
 import { tintOf } from '@/lib/lines';
 import { ZONE, bostonDate } from '@/lib/boston';
-import type { Wait, Access, TripCard, WalkLeg, RideLeg } from '@/types/answer';
+import type { Access, StopLeg, TripCard, TimelineRow } from '@/types/answer';
 
 // One slice of the trip bar
 interface Segment {
@@ -75,6 +75,17 @@ export function minutesBetween(depart: string, arrive: string) {
     return Math.ceil((Date.parse(arrive) - Date.parse(depart)) / 60000);
 }
 
+/**
+ * Lists every place a trip goes through, in order.
+ *
+ * @param card - The trip.
+ * @returns The origin, each stop on the way, then the destination.
+ */
+export function placesOf(card: TripCard): string[] {
+    const stops = card.legs.filter((leg): leg is StopLeg => leg.kind === 'stop');
+    return [card.origin, ...stops.map((stop) => stop.destination), card.destination];
+}
+
 // The legs and the waits between them
 export function segmentsOf(card: TripCard): Segment[] {
     const start = Date.parse(card.depart);
@@ -83,6 +94,8 @@ export function segmentsOf(card: TripCard): Segment[] {
     const segments: Segment[] = [];
     let previousArrive = start;
     for (const leg of card.legs) {
+        // A stop takes no ride, so the bar leaves it out
+        if (leg.kind === 'stop') continue;
         const depart = Date.parse(leg.depart);
         const arrive = Date.parse(leg.arrive);
 
@@ -99,19 +112,31 @@ export function segmentsOf(card: TripCard): Segment[] {
     return segments;
 }
 
+/**
+ * Finds when a timeline row starts.
+ *
+ * @param row - A leg, a stop, or a wait.
+ * @returns When the rider gets to a stop, or when any other row leaves, ISO.
+ */
+export function startOf(row: TimelineRow): string {
+    return row.kind === 'stop' ? row.arrive : row.depart;
+}
+
 // The legs in travel order, with the long waits listed
-export function timelineOf(card: TripCard): (WalkLeg | RideLeg | Wait)[] {
-    const rows: (WalkLeg | RideLeg | Wait)[] = [];
+export function timelineOf(card: TripCard): TimelineRow[] {
+    const rows: TimelineRow[] = [];
     let previous = null;
     for (const leg of card.legs) {
+        // A stop starts when the rider gets there, so its wait comes after it, before the next leg
+        const startsAt = startOf(leg);
         if (previous !== null) {
-            const gap = Date.parse(leg.depart) - Date.parse(previous.arrive);
+            const gap = Date.parse(startsAt) - Date.parse(previous.arrive);
             if (gap >= WAIT_ROW_MINUTES * 60000) {
                 rows.push({
                     kind: 'wait',
                     station: previous.destination,
                     depart: previous.arrive,
-                    arrive: leg.depart,
+                    arrive: startsAt,
                 });
             }
         }

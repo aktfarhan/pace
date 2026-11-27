@@ -88,6 +88,28 @@ def ends_a_longer_place(name: str, typed: ParsedQuery) -> bool:
     return False
 
 
+def with_saved_name(place: str, slots: dict[str, str]) -> str:
+    """Puts a saved name back where its stand-in address was read.
+
+    Args:
+        place: A place as the reader found it.
+        slots: Stand-in number -> the saved name key it stands for.
+
+    Returns:
+        The place with the saved name in, or as it was when it holds no stand-in.
+    """
+    match = STAND_IN_FOUND.search(place)
+    if match is None:
+        return place
+    name = slots[match.group(1)]
+
+    # A name inside a longer place
+    rest = place.replace(match.group(0), " ").split()
+    if all(word in FILLER for word in rest):
+        return name
+    return place.replace(match.group(0), name)
+
+
 def read_with_saved(query: str, spots: dict[str, Place]) -> ParsedQuery:
     """Reads a question, taking the user's saved names as places.
 
@@ -126,16 +148,11 @@ def read_with_saved(query: str, spots: dict[str, Place]) -> ParsedQuery:
     rewritten += words[last:]
 
     parsed = read_question(" ".join(rewritten))
-    for end in ("origin", "destination"):
-        match = STAND_IN_FOUND.search(parsed[end] or "")
-        if match is None:
-            continue
-        name = slots[match.group(1)]
 
-        # A name inside a longer place
-        rest = parsed[end].replace(match.group(0), " ").split()
-        if all(word in FILLER for word in rest):
-            parsed[end] = name
-        else:
-            parsed[end] = parsed[end].replace(match.group(0), name)
+    # Put each saved name back: both ends, then each stop on the way
+    if parsed["origin"] is not None:
+        parsed["origin"] = with_saved_name(parsed["origin"], slots)
+    if parsed["destination"] is not None:
+        parsed["destination"] = with_saved_name(parsed["destination"], slots)
+    parsed["stops"] = [with_saved_name(stop, slots) for stop in parsed["stops"]]
     return parsed

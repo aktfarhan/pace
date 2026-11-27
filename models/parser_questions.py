@@ -10,7 +10,7 @@ from difflib import SequenceMatcher, get_close_matches
 from functools import lru_cache
 from pathlib import Path
 
-from backend.assistant.parse import clock_text, day_text, route_text, words_of
+from backend.assistant.parse import clock_text, day_text, route_text, trip_places, words_of
 from backend.mbta.stations import find_stations
 from backend.planner.timetable import GTFS_DIR, read_table
 
@@ -22,7 +22,7 @@ SEED = 23
 RANDOM = random.Random(SEED)
 
 # How many questions to write
-COUNT = 40000
+COUNT = 48000
 
 # Dates are read as if asked on the day the eval uses
 TODAY = date(2026, 11, 4)
@@ -572,10 +572,13 @@ VEHICLES = {"train", "trains", "trolley", "bus", "buses"}
 PUNCTUATION = {",", ".", "?", "!", ";", "-"}
 
 # A template slot, like {O}, {D@R}, {D=home} or {Y?}; the slot letters are listed in fill()
-SLOT = re.compile(r"\{([ODRALYKTP])(@R)?(?:=([a-z ]+))?(\?)?\}")
+SLOT = re.compile(r"\{([ODSRALYKTP])(@R)?(?:=([a-z ]+))?(\?)?\}")
 
 # The labels a word can get
-LABELS = {"O", "ORIG", "DEST", "ROUTE", "ARRIVE", "LEAVE", "DAY"}
+LABELS = {"O", "ORIG", "DEST", "STOP", "ROUTE", "ARRIVE", "LEAVE", "DAY"}
+
+# The label each place slot gives its words
+SLOT_LABELS = {"O": "ORIG", "D": "DEST", "S": "STOP"}
 
 # Words each kind of schedule question has to say
 KIND_WORDS = {
@@ -603,6 +606,25 @@ NEAR_COPY = 0.9
 TEMPLATES = [
     # Trips
     ("route", "none", "how do i get from {O} to {D} {L?} {Y?}"),
+    ("route", "none", "{O} to {D} then {D}"),
+    ("route", "none", "{O} to {D} then to {D} {A?}"),
+    ("route", "none", "{O} to {D} to {D}"),
+    ("route", "none", "from {O} to {D} and then to {D} {Y?}"),
+    ("route", "none", "from {O} to {D}, then {D}"),
+    ("route", "none", "how do i get from {O} to {D} and then {D} {L?}"),
+    ("route", "none", "go from {O} to {D}, then {D}, then {D}"),
+    ("route", "none", "{O} to {D} then {D} then {D}"),
+    ("route", "none", "trip from {O} to {D} then {D} {Y?}"),
+    ("route", "none", "stop at {S} on the way from {O} to {D}"),
+    ("route", "none", "from {O} to {D}, stopping at {S} {A?}"),
+    ("route", "none", "from {O} to {D} with a stop at {S}"),
+    ("route", "none", "i need to stop at {S} on my way to {D} from {O}"),
+    ("route", "none", "how do i get from {O} to {D} stopping at {S} on the way"),
+    ("route", "none", "{O} to {D}, then over to {D}"),
+    ("route", "none", "from {O} to {D} and after that to {D}"),
+    ("route", "none", "{O} to {D} then head to {D} {L?}"),
+    ("route", "none", "from {O}, swing by {S}, then go to {D}"),
+    ("route", "none", "leaving {O}, i need to drop by {S} before {D}"),
     ("route", "none", "{O} to {D}"),
     ("route", "none", "{O} to {D} {A?} {Y?}"),
     ("route", "none", "{O} to {D} {L} {Y?}"),
@@ -1450,7 +1472,8 @@ def fill(intent: str, kind: str, pattern: str) -> dict:
     Args:
         intent: The question's intent.
         kind: Which schedule question it is, or "none".
-        pattern: The template. Slots: {O} origin, {D} destination, {R} route,
+        pattern: The template. Slots: {O} origin, {D} destination (several are visited in
+            order, the last being where the trip ends), {S} a stop on the way, {R} route,
             {A} arrive-by, {T} arrive-by with "at", {L} leave time, {Y} day,
             {K} weekend word, {P} time of day. {O@R} is a station on the route,
             {D=home} a fixed place, and a slot with ? is left out half the time.
@@ -1463,6 +1486,8 @@ def fill(intent: str, kind: str, pattern: str) -> dict:
     used = set()
     vehicle = None
     line = None
+    destinations = []
+    stops = []
 
     # A route first, so stations can sit on it
     if "{R" in pattern:
@@ -1475,8 +1500,8 @@ def fill(intent: str, kind: str, pattern: str) -> dict:
         slot, on_route, fixed, optional = match.groups()
         if optional and RANDOM.random() < 0.5:
             continue
-        if slot in "OD":
-            label = "ORIG" if slot == "O" else "DEST"
+        if slot in SLOT_LABELS:
+            label = SLOT_LABELS[slot]
             on = line if on_route and line and len(line) > 1 else None
 
             # Never the same station at both ends
@@ -1492,8 +1517,13 @@ def fill(intent: str, kind: str, pattern: str) -> dict:
                 pieces.append(("the", "O"))
                 text = text[4:]
             pieces.append((text, label))
-            want["origin" if slot == "O" else "destination"] = text
-            want.setdefault("stations", []).append(info | {"label": label})
+            if slot == "O":
+                want["origin"] = text
+            elif slot == "D":
+                destinations.append(text)
+            else:
+                stops.append(text)
+            want.setdefault("stations", []).append(info | {"label": label, "text": text})
         elif slot == "R":
             pieces += named
         elif slot == "A":
@@ -1525,6 +1555,13 @@ def fill(intent: str, kind: str, pattern: str) -> dict:
             typed, want["day"] = day()
             pieces += typed
     pieces += template_words(pattern[at:])
+
+    # The trip ends at the last destination; stops on the way come first, then the others
+    destination, trip_stops = trip_places({"DEST": destinations, "STOP": stops})
+    if destination is not None:
+        want["destination"] = destination
+    if trip_stops:
+        want["stops"] = trip_stops
 
     # Chatter before and after, where it fits
     lead = RANDOM.choice(LEAD)
@@ -1603,6 +1640,18 @@ def spans(words: list[str], tags: list[str]) -> dict[str, list[str]]:
     return found
 
 
+def built_place(text: str) -> str:
+    """Writes a built place the way its labelled words read back.
+
+    Args:
+        text: The place as fill() wrote it.
+
+    Returns:
+        Its words, without a leading "the".
+    """
+    return " ".join(words_of(text)).removeprefix("the ")
+
+
 def problems_with(row: dict, tests: set[str]) -> list[str]:
     """Checks one question.
 
@@ -1619,7 +1668,11 @@ def problems_with(row: dict, tests: set[str]) -> list[str]:
     if len(words) != len(tags) or not words or set(tags) - LABELS:
         problems.append("words and labels don't line up")
     found = spans(words, tags)
-    problems += [f"two {label} spans" for label, runs in found.items() if len(runs) > 1]
+    problems += [
+        f"two {label} spans"
+        for label, runs in found.items()
+        if len(runs) > 1 and label not in ("DEST", "STOP")
+    ]
     one = {label: runs[0] for label, runs in found.items()}
 
     # Each labelled span reads back to the value it was built with
@@ -1634,19 +1687,22 @@ def problems_with(row: dict, tests: set[str]) -> list[str]:
             problems.append(f"{field} doesn't read back")
         if field not in want and label in one:
             problems.append(f"{field} labelled but not built")
-    for field, label in (("origin", "ORIG"), ("destination", "DEST")):
-        built = (
-            " ".join(words_of(want[field])).removeprefix("the ")
-            if field in want
-            else None
-        )
-        if one.get(label) != built:
+
+    # Each place reads back: the origin, the last destination, and the stops in visiting order
+    destination, read_stops = trip_places(found)
+    read_places = {"origin": one.get("ORIG"), "destination": destination}
+    for field, read_text in read_places.items():
+        built = built_place(want[field]) if field in want else None
+        if read_text != built:
             problems.append(f"{field} labelled wrong")
+    built_stops = [built_place(stop) for stop in want.get("stops", [])]
+    if read_stops != built_stops:
+        problems.append("stops labelled wrong")
 
     # A cleanly typed station is found by the station finder
     for info in want.get("stations", []):
         if info["clean"] and info["station"] not in [
-            s["id"] for s in find_stations(one.get(info["label"]))
+            s["id"] for s in find_stations(built_place(info["text"]))
         ]:
             problems.append("station finder misses a station")
 

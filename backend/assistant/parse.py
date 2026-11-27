@@ -13,6 +13,7 @@ from typing import TypedDict
 import joblib
 
 from backend.core.clock import now_in_boston
+from backend.geo.streets import STREET_TYPES
 from backend.mbta.stations import station_words
 from backend.planner.timetable import gtfs_stamp, read_table, service_date_at
 
@@ -48,7 +49,10 @@ DATES = [
 ROUTE_FILLER = {"the", "bus", "buses", "route", "rt", "train", "trains", "trolley", "subway", "branch", "line", "#"}
 
 # Words that are never a place
-NOT_PLACES = {"me", "here", "there", "it", "you", "us"}
+NOT_PLACES = {"me", "here", "there", "it", "you", "us", "go", "get", "head", "come", "over"}
+
+# The labels that mark a place
+PLACES = ("ORIG", "DEST", "STOP")
 
 # Words that name a vehicle
 VEHICLE_WORDS = {"train", "trains", "bus", "buses", "ferry", "boat", "trolley", "t", "line", "lines", "subway",
@@ -75,7 +79,7 @@ UNIT_WORDS = {"apt", "apartment", "unit", "ste", "suite", "fl", "floor", "rm", "
 
 # Words that end a town written after an address
 PLACE_ENDS = {"to", "from", "by", "at", "before", "after", "arrive", "arriving", "leave", "leaving", "on", "in",
-    "and", "then", "today", "tonight", "tomorrow", ",", ".", "?", "!", ";"}
+    "and", "then", "stop", "stopping", "today", "tonight", "tomorrow", ",", ".", "?", "!", ";"}
 
 # Most words a town after a comma can have
 TOWN_WORDS = 2
@@ -85,7 +89,7 @@ STATES = {"ma", "mass", "massachusetts"}
 
 # Words a town after a comma never has
 NOT_TOWNS = {"how", "what", "when", "where", "which", "who", "is", "are", "do", "does", "can", "i", "please", "pls",
-    "thanks", "get", "go", "the", "a"}
+    "thanks", "get", "go", "the", "a", "swing", "drop", "stop", "head", "heading", "going"}
 
 # A zip code
 ZIP = re.compile(r"\d{5}")
@@ -100,6 +104,7 @@ class ParsedQuery(TypedDict):
     intent: str
     origin: str | None
     destination: str | None
+    stops: list[str]
     route: str | None
     day: str | None
     edge: str | None
@@ -230,18 +235,17 @@ def tag_words(model: dict, words: list[str]) -> list[str]:
     return list(model["tagger"].predict(second))
 
 
-def spans(words: list[str], tags: list[str]) -> dict[str, str]:
-    """Joins the first run of words under each label.
+def spans(words: list[str], tags: list[str]) -> dict[str, list[str]]:
+    """Joins each run of words under one label, in the order they come.
 
     Args:
         words: The question's words.
         tags: One label per word.
 
     Returns:
-        Label -> its words.
+        Label -> every run of its words, in the order they come.
     """
     tags = list(tags)
-    places = ("ORIG", "DEST")
 
     # The day number after a month
     for at in range(1, len(words)):
@@ -250,17 +254,17 @@ def spans(words: list[str], tags: list[str]) -> dict[str, str]:
 
     # A joiner between two place words belongs to the first place
     for at in range(1, len(words) - 1):
-        if words[at] in NAME_JOINERS and tags[at] == "O" and tags[at - 1] in places and tags[at + 1] in places:
+        if words[at] in NAME_JOINERS and tags[at] == "O" and tags[at - 1] in PLACES and tags[at + 1] in PLACES:
             tags[at] = tags[at - 1]
 
     # A house number belongs to its address
     for at in range(len(words) - 1):
-        if tags[at] == "ROUTE" and words[at].isdigit() and tags[at + 1] in places and (at == 0 or tags[at - 1] == "O"):
+        if tags[at] == "ROUTE" and words[at].isdigit() and tags[at + 1] in PLACES and (at == 0 or tags[at - 1] == "O"):
             tags[at] = tags[at + 1]
 
     # An apartment number belongs to its address
     for at in range(1, len(words)):
-        if tags[at - 1] not in places:
+        if tags[at - 1] not in PLACES:
             continue
         if words[at] in UNIT_WORDS and at + 1 < len(words):
             tags[at] = tags[at + 1] = tags[at - 1]
@@ -269,7 +273,7 @@ def spans(words: list[str], tags: list[str]) -> dict[str, str]:
 
     # A town after a comma belongs to its address
     for at in range(1, len(words) - 1):
-        if words[at] != "," or tags[at - 1] not in places or not words[at + 1].isalpha():
+        if words[at] != "," or tags[at - 1] not in PLACES or not words[at + 1].isalpha():
             continue
         end, town = at + 1, 0
         while end < len(words) and words[end] not in PLACE_ENDS and words[end] not in NOT_TOWNS and (
@@ -281,29 +285,55 @@ def spans(words: list[str], tags: list[str]) -> dict[str, str]:
             for inside in range(at, end):
                 tags[inside] = tags[at - 1]
 
+    # Two street names joined by "and" are one corner ("mass ave and newbury st")
+    for at in range(1, len(words) - 1):
+        if words[at] != "and" or tags[at - 1] not in PLACES or tags[at + 1] not in PLACES:
+            continue
+        end = at + 1
+        while end < len(words) and tags[end] == tags[at + 1]:
+            end += 1
+        if words[at - 1] in STREET_TYPES and words[end - 1] in STREET_TYPES:
+            for inside in range(at, end):
+                tags[inside] = tags[at - 1]
+
     # One place name keeps one label
     for at in range(1, len(words)):
-        if tags[at] in places and tags[at - 1] in places:
+        if tags[at] in PLACES and tags[at - 1] in PLACES:
             tags[at] = tags[at - 1]
 
     # A word like "it" is no place
     for at, word in enumerate(words):
         alone = (at == 0 or tags[at - 1] != tags[at]) and (at + 1 == len(words) or tags[at + 1] != tags[at])
-        if tags[at] in places and word in NOT_PLACES and alone:
+        if tags[at] in PLACES and word in NOT_PLACES and alone:
             tags[at] = "O"
 
-    found: dict[str, str] = {}
+    found: dict[str, list[str]] = {}
     run: list[str] = []
     label = "O"
     for word, tag in zip([*words, ""], [*tags, "O"]):
         if tag == label and tag != "O":
             run.append(word)
             continue
-        if run and label not in found:
-            found[label] = " ".join(run)
+        if run:
+            found.setdefault(label, []).append(" ".join(run))
         run = [word] if tag != "O" else []
         label = tag
     return found
+
+
+def trip_places(runs: dict[str, list[str]]) -> tuple[str | None, list[str]]:
+    """Splits a trip's places into where it ends and where it stops on the way.
+
+    Args:
+        runs: Label -> every run of its words, in the order they come.
+
+    Returns:
+        Tuple of (the last destination run, or None; the stop runs, then every destination
+        run but the last).
+    """
+    destinations = runs.get("DEST", [])
+    destination = destinations[-1] if destinations else None
+    return destination, runs.get("STOP", []) + destinations[:-1]
 
 
 def route_text(phrase: str | None, buses: frozenset = frozenset()) -> str | None:
@@ -515,21 +545,39 @@ def read_model(query: str, now: datetime, model: dict | None = None) -> tuple[Pa
         if kind != "none" and intent != "schedule" and chances[schedule] >= 0.25:
             sure, intent = float(chances[schedule]), "schedule"
 
-    # Each word's label, then the words under each label
-    found = spans(words, tag_words(model, words)) if model and words else {}
+    # Each word's label, then the runs of words under each label
+    runs = spans(words, tag_words(model, words)) if model and words else {}
 
     # A lone time read as a place, like "at noon", is a leave time
-    for label in ("ORIG", "DEST"):
-        if label in found and CLOCK.fullmatch(found[label]):
-            clock = found.pop(label)
-            if "LEAVE" not in found and "ARRIVE" not in found:
-                found["LEAVE"] = clock
+    clocks = []
+    for label in PLACES:
+        place_runs = []
+        for run in runs.get(label, []):
+            if CLOCK.fullmatch(run):
+                clocks.append(run)
+            else:
+                place_runs.append(run)
+        runs[label] = place_runs
+    if clocks and "LEAVE" not in runs and "ARRIVE" not in runs:
+        runs["LEAVE"] = clocks[:1]
+
+    # Single fields take their first run
+    found = {label: label_runs[0] for label, label_runs in runs.items() if label_runs}
+
+    # The trip ends at its last destination and stops at every other place on the way
+    destination, stop_runs = trip_places(runs)
+    stops = []
+    for run in stop_runs:
+        stop = place_text(run)
+        if stop:
+            stops.append(stop)
     edge, headway = KINDS[kind]
 
     parsed: ParsedQuery = {
         "intent": intent,
         "origin": place_text(found.get("ORIG")),
-        "destination": place_text(found.get("DEST")),
+        "destination": place_text(destination),
+        "stops": stops,
         "route": route_text(found.get("ROUTE"), bus_names(gtfs_stamp())),
         "day": day_text(found.get("DAY"), service_date_at(now)),
         "edge": edge,
