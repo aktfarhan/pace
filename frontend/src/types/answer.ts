@@ -68,6 +68,12 @@ export interface Fare {
     amount: number; // Dollars
 }
 
+// Whether a trip works without stairs, and what may get in the way
+export interface Access {
+    notes: string[]; // Stations and transfers that aren't step-free, then outage headlines
+    step_free: boolean | null; // Whether every stop and transfer is step-free, null when unknown
+}
+
 // One planned trip
 export interface TripCard {
     kind: 'trip';
@@ -83,6 +89,7 @@ export interface TripCard {
     deadline: string | null;
     legs: (WalkLeg | RideLeg)[];
     fare?: Fare | null;
+    access?: Access | null;
     retrieved_at: string;
 }
 

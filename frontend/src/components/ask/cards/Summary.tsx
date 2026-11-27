@@ -1,5 +1,6 @@
 import Risk from './Risk';
 import Chance from './Chance';
+import StepFree from './StepFree';
 import { useNow } from '@/hooks/useNow';
 import { fareText, fullClock, leaveOf } from '@/lib/trip';
 import type { Level, TripCard } from '@/types/answer';
@@ -19,6 +20,7 @@ interface SummaryProps {
 function Summary({ card, timed, risk, chance }: SummaryProps) {
     const now = useNow();
     const idle = leaveOf(card, now, timed).kind === 'none';
+    const access = card.access ?? null;
     const fareLabel = card.fare ? fareText(card.fare.amount) : null;
     const fareTitle = card.fare ? `${card.fare.media} fare, one way` : undefined;
 
@@ -26,6 +28,7 @@ function Summary({ card, timed, risk, chance }: SummaryProps) {
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-0.75">
             <Risk risk={risk} />
             <Chance chance={chance} />
+            <StepFree access={access} />
             <span className="flex-1" />
             <span className="flex min-h-6 flex-wrap items-center gap-x-5 gap-y-1 overflow-hidden">
                 {idle && (

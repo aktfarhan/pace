@@ -6,9 +6,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import TypedDict
 
-import httpx
-
-from backend.mbta.client import fetch
+from backend.mbta.client import FEED_ERRORS, fetch
 
 # Seconds before a stop's live times are read again
 PREDICTION_TTL = 20.0
@@ -24,9 +22,6 @@ DROPPED = {"CANCELLED", "SKIPPED"}
 
 # A bus sitting at its stop
 STOPPED = "STOPPED_AT"
-
-# What a feed reply can break with: a bad status, a bad body, or a record missing a part
-FEED_ERRORS = (httpx.HTTPError, ValueError, KeyError, TypeError)
 
 
 class Prediction(TypedDict):

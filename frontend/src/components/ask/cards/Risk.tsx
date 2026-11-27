@@ -1,11 +1,12 @@
 import clsx from 'clsx';
+import { PILL, TONES } from '../tints';
 import type { Level } from '@/types/answer';
 
 // The pill each label wears
 const PILLS: Record<Level, string> = {
-    low: 'border-good/25 bg-good/10 text-good',
-    mid: 'border-amber/25 bg-amber/10 text-amber',
-    high: 'border-red-fill/25 bg-red-fill/10 text-red',
+    low: TONES.good,
+    mid: TONES.warn,
+    high: TONES.bad,
 };
 
 // The dot in front of it
@@ -14,8 +15,6 @@ const DOTS: Record<Level, string> = {
     mid: 'bg-amber',
     high: 'bg-red',
 };
-
-const PILL = 'rounded-full border px-2.25 py-hair font-mono text-tag whitespace-nowrap uppercase';
 
 interface RiskProps {
     risk: Level | null;

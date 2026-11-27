@@ -21,6 +21,9 @@ CLIENT = httpx.Client(
     base_url=BASE_URL, headers={"X-API-Key": API_KEY}, timeout=MBTA_TIMEOUT
 )
 
+# What a feed reply can break with: a bad status, a bad body, or a record missing a part
+FEED_ERRORS = (httpx.HTTPError, ValueError, KeyError, TypeError)
+
 
 class InformedEntity(TypedDict, total=False):
     """One thing an alert names."""

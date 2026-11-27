@@ -1,11 +1,17 @@
 import { tintOf } from '@/lib/lines';
 import { ZONE, bostonDate } from '@/lib/boston';
-import type { Wait, TripCard, WalkLeg, RideLeg } from '@/types/answer';
+import type { Wait, Access, TripCard, WalkLeg, RideLeg } from '@/types/answer';
 
 // One slice of the trip bar
 interface Segment {
     fill: string;
     share: number;
+}
+
+// A trip's step-free pill: its words, and whether it warns
+interface AccessPill {
+    label: string;
+    isWarning: boolean;
 }
 
 const LEAVE_NOW_MINUTES = 5;
@@ -48,6 +54,20 @@ export function fullClock(iso: string) {
  */
 export function fareText(amount: number): string {
     return amount === 0 ? 'Free' : `$${amount.toFixed(2)}`;
+}
+
+/**
+ * Names a trip's step-free status for its pill.
+ *
+ * @param access - The trip's access, when known.
+ * @returns The label and whether it warns, or null when there's nothing to say.
+ */
+export function accessPill(access: Access | null): AccessPill | null {
+    if (access === null) return null;
+    if (access.step_free === false) return { label: 'Not step-free', isWarning: true };
+    if (access.notes.length > 0) return { label: 'Access alert', isWarning: true };
+    if (access.step_free) return { label: 'Step-free', isWarning: false };
+    return null;
 }
 
 // Whole minutes between two times
