@@ -2,24 +2,16 @@
 
 Pace tells you _when_ to leave and _how risky_ the trip is, not just how long it takes.
 
-A conversational transit assistant for the Massachusetts Bay Transportation Authority (MBTA). Ask a question and get a grounded answer with sources, a recommended departure time, and a refusal when the data isn't there. Over time, Pace learns your usual commute and pings you when something's about to disrupt it.
-
 ---
 
 ## What it does
 
-### Route quality
-
-- **Departure-time recommendations** factoring in deadlines, current alerts, weather, and historical line reliability at that hour.
-- **Calibrated risk labels** (low/mid/high) on every routing answer, measured by Expected Calibration Error.
-- **Pre-computed backup routes** for common origin-destination pairs, so an alternate is ready when the primary breaks.
-- **Fare, accessibility, and live Bluebikes availability** surfaced inside every routing answer.
-- **Multi-stop planning** for chained trips.
-
-### Behavior
-
-- **Citation-only answers** with refusal when the data is insufficient.
-- **Learned routines** with proactive push notifications when a disruption hits a confirmed commute.
+- **Trips** across the MBTA's subway, buses and commuter rail, with leave-by times, stops along the way, fares and step-free access.
+- **Risk** of running late (low, mid or high) for subway and bus trips leaving soon.
+- **Schedules and alerts**: next departures, first and last trains, and live alerts.
+- **Transit**: how late each line is running right now.
+- **Buses**: live times at any stop.
+- **Saved** places and trips, synced across devices with a code.
 
 ---
 
@@ -27,11 +19,7 @@ A conversational transit assistant for the Massachusetts Bay Transportation Auth
 
 > **Q:** How do I get from Central to South Station? Need to be there by 10am.
 >
-> **Pace:**
+> **Leave by 9:51 AM** · arrive 9:59 AM · fare $2.40 · step-free
 >
-> - **Leave at 8:42** to make 10am
-> - Red Line south, 14 min, $2.40
-> - Signal issue at Park — southbound +12 min
-> - Backup: Bus 47 (+7 min on average)
->
-> _Risk: mid · Sources: [MBTA alert RL-2026-05-17](#), [Schedule](#)_
+> - 9:51 · Red Line to South Station · 8 min
+> - 9:59 · Arrive · South Station
