@@ -164,6 +164,32 @@ Run with `python -m eval.run_answers`. Re-run after any prompt change.
 
 ---
 
+## Risk calibration
+
+`run_calibration.py` checks that the risk on a trip answer means what it says: of the trips given a 30% chance of running late, about 30% should run late. It scores the delay model (`models/artifacts/delay.pkl`) on the four held-out weeks of `data/raw/lamp_delays.parquet` it never trained on, in three parts:
+
+- **Rides**: every held-out subway arrival, read with the same features training used.
+- **Trips changing lines**: each ride paired with the next ride on another line from the same station, 2 to 15 minutes later. The two chances are folded the way answers fold them (`combined` in `backend/reliability/risk.py`), and the trip counts as late when either ride is.
+- **Live** (`--readings`): each quarter hour in the `readings` table, read the way answers read it, against the next quarter hour. Readings don't say which stop, so each line uses its typical stop's record. Needs `DATABASE_URL`.
+
+Each part prints its ECE, Brier score, a reliability table (each tenth of the chance scale: what was said and how often it ran late) and how often low, mid and high trips ran late. A live part with fewer than 1,000 arrivals is left unscored. Scores go to `eval/runs/calibration-<stamp>.jsonl`.
+
+Run with `python -m eval.run_calibration`, or `python -m eval.run_calibration --readings` for the live part. Re-run after retraining the delay model or changing `backend/reliability/risk.py`.
+
+Measured November 27, 2026, on the held-out weeks of September 13 to October 10 and the live readings of October 24 to November 27:
+
+| Part                 | Scored            | ECE   | Brier | Low          | Mid           | High          |
+| -------------------- | ----------------- | ----- | ----- | ------------ | ------------- | ------------- |
+| Rides                | 837,439 arrivals  | 0.010 | 0.102 | 7.2% → 6.7%  | 31.6% → 30.0% | 78.3% → 80.4% |
+| Trips changing lines | 106,587 transfers | 0.014 | 0.135 | 11.2% → 9.5% | 33.6% → 32.4% | 81.4% → 82.3% |
+| Live subway          | 990,158 arrivals  | 0.015 | 0.095 | 6.6% → 5.0%  | 32.1% → 31.0% | 75.6% → 75.7% |
+
+Low, mid and high show the average chance said, then how often those trips ran late.
+
+Lines the model doesn't cover (commuter rail and buses) fall back to their own recent arrivals, but only once a quarter hour holds 25 of them. Commuter rail never gets there (17 at most), so trips on it show no risk, and bus readings aren't stored, so the fallback has no score yet.
+
+---
+
 ## Splits
 
 - `seed.jsonl` — dev set, tune freely

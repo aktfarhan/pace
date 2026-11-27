@@ -1,14 +1,14 @@
 """Train the delay model on the prepared LAMP arrivals."""
 
 from datetime import date, timedelta
-from itertools import pairwise
 from pathlib import Path
 
 import joblib
-import numpy
 import pandas
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import brier_score_loss, roc_auc_score
+
+from models.delay_measures import calibration_error, recent_lateness, risk_labels
 
 ROOT = Path(__file__).resolve().parent.parent
 IN_FILE = ROOT / "data" / "raw" / "lamp_delays.parquet"
@@ -32,62 +32,6 @@ FEATURES = ["recent", "stop_rate", "route_id"]
 # Where low ends and high begins
 CUTOFFS = (0.2, 0.5)
 
-# How many buckets the calibration error is measured over
-BINS = 10
-
-
-def recent_lateness(frame: pandas.DataFrame) -> pandas.Series:
-    """Reads how late a line was running just before each arrival.
-
-    Args:
-        frame: Prepared arrivals, sorted by line and scheduled time.
-
-    Returns:
-        The share of those arrivals that ran late, or NaN where the
-        window holds nothing.
-    """
-    window = frame["scheduled_arrival_time"] // WINDOW_SECONDS
-    line = ["service_date", "route_id"]
-
-    # Every arrival in the window before this one
-    counted = frame.groupby(line + [window])["late"]
-    keys = frame.set_index(line + [window]).index
-    late = keys.map(counted.sum().groupby(level=[0, 1]).shift(1)).astype("float64")
-    seen = keys.map(counted.size().groupby(level=[0, 1]).shift(1)).astype("float64")
-
-    # Less whatever this same trip put into it
-    own = frame.groupby(line + ["trip_id", window])["late"].agg(["sum", "size"])
-    own = own.groupby(level=[0, 1, 2]).shift(1)
-    mine = frame.set_index(line + ["trip_id", window]).index
-    late -= mine.map(own["sum"]).astype("float64").fillna(0)
-    seen -= mine.map(own["size"]).astype("float64").fillna(0)
-
-    return pandas.Series(
-        numpy.where(seen > 0, late / seen, numpy.nan), index=frame.index
-    )
-
-
-def calibration_error(truth: numpy.ndarray, chance: numpy.ndarray) -> float:
-    """Measures how far the stated chances sit from what happened.
-
-    Args:
-        truth: Whether each arrival was late.
-        chance: The chance the model gave it.
-
-    Returns:
-        The expected calibration error.
-    """
-    edges = numpy.linspace(0, 1, BINS + 1)
-    error = 0.0
-
-    # Each bucket's gap between promise and outcome, weighted by its size
-    for low, high in pairwise(edges):
-        inside = (chance > low) & (chance <= high)
-        if inside.sum():
-            error += inside.mean() * abs(truth[inside].mean() - chance[inside].mean())
-
-    return error
-
 
 print(f"Training on {IN_FILE}")
 arrivals = pandas.read_parquet(
@@ -103,7 +47,7 @@ arrivals = pandas.read_parquet(
 )
 arrivals["late"] = (arrivals["delay_minutes"] > LATE_MINUTES).astype("int8")
 arrivals = arrivals.sort_values(["service_date", "route_id", "scheduled_arrival_time"])
-arrivals["recent"] = recent_lateness(arrivals)
+arrivals["recent"] = recent_lateness(arrivals, WINDOW_SECONDS)
 arrivals["route_id"] = arrivals["route_id"].astype("category")
 
 # The split runs on time
@@ -151,8 +95,7 @@ print(
 )
 
 # The three words a user reads
-low, high = CUTOFFS
-labels = pandas.cut(chance, [-0.01, low, high, 1.0], labels=["low", "mid", "high"])
+labels = risk_labels(chance, CUTOFFS)
 print("\n  label  share   actually late")
 for name, group in held_out.groupby(labels, observed=True):
     print(
