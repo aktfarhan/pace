@@ -32,6 +32,9 @@ SUGGEST_PER_MINUTE = 60
 # Each visitor's picked or refreshed trips per minute
 PLAN_PER_MINUTE = 20
 
+# Each visitor's bus lookups per minute
+BUS_PER_MINUTE = 90
+
 # What a refused visitor reads
 RUSHED = "That's a lot of questions at once. Try again in a minute."
 TIRED = "You've asked a lot of questions today. Try again tomorrow."
@@ -106,6 +109,7 @@ SITE_DAY = Counter(DAILY_QUESTIONS, this_day)
 SAVE_MINUTE = Counter(SAVE_PER_MINUTE, this_minute)
 SUGGEST_MINUTE = Counter(SUGGEST_PER_MINUTE, this_minute)
 PLAN_MINUTE = Counter(PLAN_PER_MINUTE, this_minute)
+BUS_MINUTE = Counter(BUS_PER_MINUTE, this_minute)
 
 
 def visitor(request: Request) -> str:
@@ -180,3 +184,16 @@ def limit_plans(request: Request) -> None:
     """
     if not PLAN_MINUTE.take(visitor(request)):
         raise HTTPException(status_code=429, detail=RUSHED)
+
+
+def limit_buses(request: Request) -> None:
+    """Refuses a bus lookup past the visitor's cap.
+
+    Args:
+        request: The incoming request.
+
+    Raises:
+        HTTPException: 429 with the reason to show.
+    """
+    if not BUS_MINUTE.take(visitor(request)):
+        raise HTTPException(status_code=429, detail=TYPED)

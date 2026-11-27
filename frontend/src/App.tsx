@@ -11,6 +11,7 @@ import { useLineTab } from '@/hooks/useLineTab';
 import TurnList from '@/components/ask/TurnList';
 import AskInput from '@/components/ask/AskInput';
 import Transit from '@/components/transit/Transit';
+import Buses from '@/components/buses/Buses';
 import History from '@/components/history/History';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { onSwitch, switchesSoFar } from '@/lib/pace';
@@ -114,6 +115,11 @@ function App() {
                     <Activity mode={page === 'Transit' ? 'visible' : 'hidden'}>
                         <Boundary>
                             <Transit tab={tab} choose={setTab} />
+                        </Boundary>
+                    </Activity>
+                    <Activity mode={page === 'Buses' ? 'visible' : 'hidden'}>
+                        <Boundary>
+                            <Buses />
                         </Boundary>
                     </Activity>
                     {page === 'Settings' && (

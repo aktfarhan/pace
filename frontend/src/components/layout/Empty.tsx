@@ -5,9 +5,9 @@ interface EmptyProps {
     Icon: LucideIcon;
     title: string;
     note: string;
-    action: string;
-    ActionIcon: LucideIcon;
-    run: () => void;
+    action?: string;
+    ActionIcon?: LucideIcon;
+    run?: () => void;
     ref?: Ref<HTMLButtonElement>;
 }
 
@@ -21,15 +21,17 @@ function Empty({ Icon, title, note, action, ActionIcon, run, ref }: EmptyProps) 
                 <span className="text-branch font-strong text-bright">{title}</span>
                 <span className="text-row text-faint">{note}</span>
             </div>
-            <button
-                ref={ref}
-                type="button"
-                onClick={run}
-                className="mt-1 flex cursor-pointer items-center gap-2 rounded-full border border-edge bg-bubble px-3.5 py-1.75 text-row text-soft transition ease-out hover:border-ghost hover:text-cream active:scale-97"
-            >
-                <ActionIcon size={13} strokeWidth={2} />
-                {action}
-            </button>
+            {action && ActionIcon && run && (
+                <button
+                    ref={ref}
+                    type="button"
+                    onClick={run}
+                    className="mt-1 flex cursor-pointer items-center gap-2 rounded-full border border-edge bg-bubble px-3.5 py-1.75 text-row text-soft transition ease-out hover:border-ghost hover:text-cream active:scale-97"
+                >
+                    <ActionIcon size={13} strokeWidth={2} />
+                    {action}
+                </button>
+            )}
         </div>
     );
 }

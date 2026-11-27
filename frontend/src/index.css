@@ -33,6 +33,7 @@
     --color-commuter-fill: #9484e4;
     --color-bus: #f7d579;
     --color-bus-fill: #ffc72c;
+    --color-bus-chip: #2a2615;
 
     --color-good: #3a9b6f;
     --color-steady: #78918a;
@@ -171,6 +172,28 @@
     --text-board--font-weight: 650;
     --text-board--letter-spacing: -0.025em;
 
+    --text-page: 1.5rem;
+    --text-page--line-height: 1.15;
+    --text-page--font-weight: 650;
+    --text-page--letter-spacing: -0.02em;
+
+    --text-page-wide: 1.75rem;
+    --text-page-wide--line-height: 1.15;
+    --text-page-wide--font-weight: 650;
+    --text-page-wide--letter-spacing: -0.02em;
+
+    --text-lead: 1.0625rem;
+
+    --text-soon: 1.6rem;
+    --text-soon--line-height: 1;
+    --text-soon--font-weight: 600;
+
+    --text-cross: 0.875rem;
+    --text-cross--line-height: 1.25;
+
+    --text-street: 0.75rem;
+    --text-street--line-height: 1.25;
+
     --grid-template-columns-directions: repeat(auto-fit, minmax(10rem, 1fr));
 
     --font-weight-strong: 650;
@@ -290,6 +313,17 @@
     from {
         --edge-end: 1.5rem;
     }
+}
+
+/* The rider's stop on the bus ribbon: a thick ring with a soft halo */
+@utility stop-here {
+    border-width: 3.5px;
+    box-shadow: 0 0 0 5px rgb(255 255 255 / 0.08);
+}
+
+/* A line's first and last stops on the bus ribbon */
+@utility stop-end {
+    border-width: 2.5px;
 }
 
 @utility scroll-edges {

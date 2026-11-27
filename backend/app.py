@@ -4,6 +4,7 @@ import asyncio
 import gzip
 import json
 import os
+import re
 import time
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
@@ -13,7 +14,7 @@ from typing import Annotated
 
 import psycopg
 from anyio import to_thread
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -24,6 +25,16 @@ from backend.assistant.ask import ask_stream, plan_picked
 from backend.assistant.generate import Answer
 from backend.assistant.retrieve import searchable
 from backend.saved.board import Planned, plan_saved
+from backend.buses.routes import Found, search
+from backend.buses.times import (
+    Board,
+    RoutePage,
+    StopBoard,
+    route_page,
+    saved_board,
+    stop_board,
+    warm_buses,
+)
 from backend.geo.geocode import Place, forget_places, suggest
 from backend.core.clock import now_in_boston
 from backend.reliability.lateness import (
@@ -57,7 +68,13 @@ from backend.planner.timetable import (
 from backend.transit.page import Transit, read_readings, read_transit, read_usual
 from backend.planner.scrape_gtfs import refresh
 from backend.core.db import borrow, close_pool
-from backend.core.limits import limit_asks, limit_plans, limit_saves, limit_suggests
+from backend.core.limits import (
+    limit_asks,
+    limit_buses,
+    limit_plans,
+    limit_saves,
+    limit_suggests,
+)
 
 # Where the frontend runs
 ORIGINS = [
@@ -99,6 +116,33 @@ type Point = tuple[
     Annotated[float, Field(ge=LAT_RANGE[0], le=LAT_RANGE[1])],
     Annotated[float, Field(ge=LON_RANGE[0], le=LON_RANGE[1])],
 ]
+
+# The longest a bus search may be
+MAX_BUS_SEARCH = 60
+
+# The longest a route or stop id may be
+MAX_BUS_ID = 40
+
+# Saved buses or stops read at once, the most the Buses tab lets a device save
+MAX_SAVED_BUSES = 12
+
+# The longest list of saved buses or stops
+MAX_SAVED_QUERY = 1000
+
+# A route or stop id as sent
+BUS_ID = rf"[\w-]{{1,{MAX_BUS_ID}}}"
+
+# A saved bus as sent: route, direction and stop
+SAVED_BUS = re.compile(rf"({BUS_ID}):([01]):({BUS_ID})")
+
+# A saved stop as sent
+SAVED_STOP = re.compile(BUS_ID)
+
+# What a visitor reads when a bus or stop isn't one
+NO_BUS = "That bus or stop isn't in the timetable"
+
+# What a visitor reads when a saved bus or stop is garbled
+BAD_SAVED = "A saved bus or stop isn't written right"
 
 # Seconds before the alert feed is read again
 STATUS_TTL = 20.0
@@ -152,6 +196,7 @@ async def refresh_timetable() -> None:
             # The old timetable goes before the new one loads
             forget()
             await asyncio.to_thread(warm)
+            await asyncio.to_thread(warm_buses, now_in_boston())
             print("timetable: refreshed")
         else:
             print("timetable: already current")
@@ -181,6 +226,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """
     to_thread.current_default_thread_limiter().total_tokens = MAX_THREADS
     warm()
+    warm_buses(now_in_boston())
     warm_model()
 
     # The question search, unless the database is not up yet
@@ -599,6 +645,99 @@ def list_board(code: str | None = Depends(pace_code)) -> list[Planned]:
         One entry per saved trip, oldest first.
     """
     return plan_saved(code)
+
+
+@app.get("/v1/buses/search", dependencies=[Depends(limit_buses)])
+def search_buses(q: str = Query(min_length=1, max_length=MAX_BUS_SEARCH)) -> Found:
+    """Finds the bus routes and stops a search could mean.
+
+    Args:
+        q: A route number, a stop name, or the number on a stop's sign.
+
+    Returns:
+        Up to five routes and five stops.
+    """
+    return search(q, gtfs_stamp())
+
+
+@app.get("/v1/buses/routes/{route}", dependencies=[Depends(limit_buses)])
+def read_bus_route(
+    route: str = Path(max_length=MAX_BUS_ID),
+    direction: int | None = Query(default=None, ge=0, le=1),
+    stop: str | None = Query(default=None, max_length=MAX_BUS_ID),
+) -> RoutePage:
+    """Reports a bus route's stops, where its buses are, and the wait at a stop.
+
+    Args:
+        route: The route.
+        direction: Which way, or the first one when not given.
+        stop: The rider's stop, when picked.
+
+    Returns:
+        The bus page.
+
+    Raises:
+        HTTPException: 404 when the route isn't a bus.
+    """
+    page = route_page(now_in_boston(), route, direction, stop)
+    if page is None:
+        raise HTTPException(status_code=404, detail=NO_BUS)
+    return page
+
+
+@app.get("/v1/buses/stops/{stop}", dependencies=[Depends(limit_buses)])
+def read_bus_stop(stop: str = Path(max_length=MAX_BUS_ID)) -> StopBoard:
+    """Reports every bus leaving a stop, soonest first.
+
+    Args:
+        stop: The stop.
+
+    Returns:
+        The stop page.
+
+    Raises:
+        HTTPException: 404 when it isn't a bus stop.
+    """
+    board = stop_board(now_in_boston(), stop)
+    if board is None:
+        raise HTTPException(status_code=404, detail=NO_BUS)
+    return board
+
+
+@app.get("/v1/buses/saved", dependencies=[Depends(limit_buses)])
+def read_saved_buses(
+    buses: str = Query(default="", max_length=MAX_SAVED_QUERY),
+    stops: str = Query(default="", max_length=MAX_SAVED_QUERY),
+) -> Board:
+    """Reports the next times for the buses and stops saved on this device.
+
+    Args:
+        buses: "route:direction:stop" for each saved bus, comma-separated.
+        stops: Each saved stop, comma-separated.
+
+    Returns:
+        One entry per saved bus and stop that still exists.
+
+    Raises:
+        HTTPException: 422 when one is garbled.
+    """
+    bus_parts = [part for part in buses.split(",") if part][:MAX_SAVED_BUSES]
+    stop_ids = [part for part in stops.split(",") if part][:MAX_SAVED_BUSES]
+
+    # Read each saved bus as (route, direction, stop)
+    saved = []
+    for part in bus_parts:
+        found = SAVED_BUS.fullmatch(part)
+        if found is None:
+            raise HTTPException(status_code=422, detail=BAD_SAVED)
+        saved.append((found[1], int(found[2]), found[3]))
+
+    # Check each saved stop
+    for stop_id in stop_ids:
+        if SAVED_STOP.fullmatch(stop_id) is None:
+            raise HTTPException(status_code=422, detail=BAD_SAVED)
+
+    return saved_board(now_in_boston(), saved, stop_ids)
 
 
 def timetable_health() -> dict:

@@ -17,7 +17,7 @@ const KEEP_KEY = 'pace.keep';
 const KEEPING = 'pace:keep';
 
 // The options for the landing page
-export const STARTS = ['Ask', 'Transit', 'Saved'] as const;
+export const STARTS = ['Ask', 'Transit', 'Buses', 'Saved'] as const;
 export type Start = (typeof STARTS)[number];
 
 // Reads a saved setting

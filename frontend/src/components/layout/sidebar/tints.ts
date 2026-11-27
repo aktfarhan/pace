@@ -1,8 +1,8 @@
-import { Bookmark, Clock, MessageSquare, TrainFront } from 'lucide-react';
+import { Bookmark, BusFront, Clock, MessageSquare, TrainFront } from 'lucide-react';
 import type { Chip, State, SystemStatus } from '@/types/status';
 
 // The pages the sidebar switches between
-export type Page = 'Ask' | 'Transit' | 'History' | 'Saved' | 'Settings';
+export type Page = 'Ask' | 'Transit' | 'Buses' | 'History' | 'Saved' | 'Settings';
 
 // What both sidebar states are given
 export interface PaneProps {
@@ -16,6 +16,7 @@ export interface PaneProps {
 export const NAV: { label: Page; Icon: typeof MessageSquare }[] = [
     { label: 'Ask', Icon: MessageSquare },
     { label: 'Transit', Icon: TrainFront },
+    { label: 'Buses', Icon: BusFront },
     { label: 'History', Icon: Clock },
     { label: 'Saved', Icon: Bookmark },
 ];

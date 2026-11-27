@@ -1,9 +1,11 @@
+import { busKey } from '@/lib/buses';
 import { readStored, writeStored } from '@/lib/prefs';
 import type { Live, Readings } from '@/types/transit';
 import type { SavedPlace, Suggestion } from '@/types/place';
 import type { SystemStatus } from '@/types/status';
 import type { Answer, Picked, Stage, TripCard } from '@/types/answer';
 import type { Planned, SavedTrip } from '@/types/trip';
+import type { Board, Found, KeptBus, RoutePage, StopBoard } from '@/types/bus';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
@@ -327,6 +329,50 @@ export async function readReadings(signal: AbortSignal): Promise<Readings> {
         throw new Error(`Pace returned ${response.status}`);
     }
     return response.json();
+}
+
+// Reads one bus lookup
+async function readBuses<Reply>(path: string, signal: AbortSignal): Promise<Reply> {
+    const response = await fetch(`${API}/v1/buses/${path}`, { signal });
+    if (!response.ok) {
+        throw new Error(`Pace returned ${response.status}`);
+    }
+    return response.json();
+}
+
+// Reads the routes and stops a search could mean
+export function searchBuses(typed: string, signal: AbortSignal): Promise<Found> {
+    return readBuses(`search?${new URLSearchParams({ q: typed })}`, signal);
+}
+
+// Reads a bus route's page, in one direction and with the wait at the rider's stop when given
+export function readRoute(
+    route: string,
+    picked: { stop?: string; direction?: number },
+    signal: AbortSignal,
+): Promise<RoutePage> {
+    const query = new URLSearchParams();
+    if (picked.stop !== undefined) query.set('stop', picked.stop);
+    if (picked.direction !== undefined) query.set('direction', String(picked.direction));
+    return readBuses(`routes/${encodeURIComponent(route)}?${query}`, signal);
+}
+
+// Reads every bus leaving a stop
+export function readBusStop(stop: string, signal: AbortSignal): Promise<StopBoard> {
+    return readBuses(`stops/${encodeURIComponent(stop)}`, signal);
+}
+
+// Reads the next times for the buses and stops saved on this device
+export function readSavedBuses(
+    buses: KeptBus[],
+    stops: string[],
+    signal: AbortSignal,
+): Promise<Board> {
+    const query = new URLSearchParams({
+        buses: buses.map(busKey).join(','),
+        stops: stops.join(','),
+    });
+    return readBuses(`saved?${query}`, signal);
 }
 
 // Plans a trip whose ends were picked
