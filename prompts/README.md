@@ -8,9 +8,9 @@ Every system prompt and few-shot example lives here.
 
 | File                | Purpose                                                |
 | ------------------- | ------------------------------------------------------ |
-| `intent.md`         | intent classifier prompt                               |
 | `generate.md`       | answer generation, citation-only enforcement           |
-| `refusal.md`        | templates for off-topic and low-confidence refusals    |
+| `place_check.md`    | place check for a trip's loosely matched places        |
+| `refusal.md`        | off-topic, low-confidence and out-of-area refusals     |
 | `guard.md`          | confidence gate phrasing                               |
 
 ---

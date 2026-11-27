@@ -174,7 +174,6 @@ def match_route_ids(query: str) -> list[str]:
 def retrieve(
     query: str,
     k: int = 5,
-    vector: list[float] | None = None,
     stations: list[str] | None = None,
 ) -> list[Row]:
     """Returns the k chunks most similar to the query.
@@ -182,15 +181,13 @@ def retrieve(
     Args:
         query: The user's question.
         k: How many chunks to return.
-        vector: The query's embedding, when it was already made.
         stations: Station ids the question's places name.
 
     Returns:
         Up to k rows (id, kind, text, metadata, distance), resolved
         stations first, then vector search fills the rest.
     """
-    if vector is None:
-        vector = embed_query(llm(), query)
+    vector = embed_query(llm(), query)
     index = searchable()
     distances = index.distances(vector)
 

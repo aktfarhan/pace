@@ -1,8 +1,8 @@
 ---
-version: 3
-hash: '39042b7'
-last_updated: 2026-10-16
-notes: parking removed; new off-topic text, and the parking-only outside-coverage refusal is gone
+version: 4
+hash: 'e706b22'
+last_updated: 2026-11-27
+notes: outside-service-area names the place; used when the place check turns down a trip place
 ---
 
 Refusal templates the system uses when it won't answer. Each one has a key, a trigger, and the exact text shown to the user.
@@ -51,10 +51,10 @@ That question can't be processed as written. Rephrase or ask something else.
 ## outside-service-area
 
 - **Key:** `outside-service-area`
-- **Trigger:** Transit query whose origin or destination falls outside the MBTA service area.
-- **Placeholders:** none.
+- **Trigger:** A trip place the search matched to a place the rider didn't mean: outside the MBTA service area, made up, or misread.
+- **Placeholders:** `{place}`, each such place as the rider typed it.
 - **Template:**
 
 ```
-Pace only covers the MBTA service area.
+Pace couldn't find {place} in the MBTA area.
 ```
